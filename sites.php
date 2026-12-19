@@ -67,6 +67,8 @@ function jquery_sites() {
 					'jquery-static-index.php',
 				),
 				'jquery_body_class' => 'jquery-learn',
+				'jquery_typesense_key' => 'Zh8mMgohXECel9wjPwqT7lekLSG3OCgz',
+				'jquery_typesense_collection' => 'jquery_learn',
 			),
 		),
 		'jqueryui.com' => array(
