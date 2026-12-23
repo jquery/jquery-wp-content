@@ -14,18 +14,9 @@ $options = jquery_default_site_options();
 $sites = jquery_sites();
 $options = array_merge( $options, $sites[ JQUERY_LIVE_SITE ]['options'] );
 foreach ( $options as $option => $value ) {
-	// Skip these on live sites (both production and staging),
-	// where they are managed by puppet.
-	// Local testing with a fresh database does not
-	// currently work if these are skipped.
+	// On live sites (both production and staging), these are managed by Puppet instead.
 	if ( JQUERY_STAGING !== 'local' ) {
-		if ( $option === 'stylesheet' || $option === 'template' ) {
-			// Don't mess with themes for now.
-			continue;
-		}
-		if ( $option === 'active_plugins' ) {
-			// On live sites (including staging ones),
-			// Puppet manages activation of per-site plugins.
+		if ( $option === 'stylesheet' || $option === 'template' || $option === 'active_plugins' ) {
 			continue;
 		}
 	}
@@ -140,26 +131,53 @@ add_action( 'send_headers', function() {
 // Disable WordPress text transformations (smart quotes, etc.) for posts.
 remove_filter( 'the_content', 'wptexturize' );
 
-// Disable more restrictive multisite upload settings.
-remove_filter( 'upload_mimes', 'check_upload_mimes' );
-// Give unfiltered upload ability to super admins.
-define( 'ALLOW_UNFILTERED_UPLOADS', true );
-// Until unfiltered uploads make it into XML-RPC:
-add_filter( 'upload_mimes', function( $mimes ) {
-	$mimes['eot'] = 'application/vnd.ms-fontobject';
-	$mimes['svg'] = 'image/svg+xml';
-	$mimes['ttf'] = 'application/x-font-ttf';
-	$mimes['woff'] = 'application/font-woff';
-	$mimes['xml'] = 'text/xml';
-	$mimes['php'] = 'application/x-php';
-	$mimes['json'] = 'application/json';
-	return $mimes;
-} );
+// Enable additional file types and upload size limit for docsites.
+//
+// As of June 2026, docsites use the following mime types:
+//
+// ```
+// wp$ ls /srv/wordpress/sites/*/gw-resources/**/*.* | awk -F. '{print $NF}' | tr '[:upper:]' '[:lower:]' | sort | uniq
+// css
+// gif
+// html
+// jpg
+// js
+// json
+// png
+// svg
+// xml
+// zip
+// ```
+//
+// Of these, we need to add js, json, svg, and xml. The rest are allowed by
+// default as of WordPress 7.0.
+//
+// https://github.com/WordPress/WordPress/blob/7.0/wp-includes/functions.php#L3447
+if ( !get_option( 'jquery_is_blog' ) ) {
+	add_filter( 'upload_mimes', function( $mimes ) {
+		$mimes['js'] = 'text/javascript';
+		$mimes['json'] = 'application/json';
+		$mimes['svg'] = 'image/svg+xml';
+		$mimes['xml'] = 'text/xml';
+		return $mimes;
+	} );
+}
 
-// Increase file size limit to 1GB
-add_filter( 'pre_site_option_fileupload_maxk', function() {
-	return 1024 * 1024;
-} );
+// Blogs don't require additional file types right now.
+//
+// As of June 2026, blogs use the following mime types:
+// ```
+// wpblogs$ ls /srv/wordpress/sites/*/wp-content/uploads/*/*/*.* | awk -F. '{print $NF}' | tr '[:upper:]' '[:lower:]' | sort | uniq
+// gif
+// ico
+// jpeg
+// jpg
+// pdf
+// png
+// zip
+// ```
+//
+// These are allowed by default as of WordPress 7.0.
 
 // Disable the new image sizes feature.
 // It adds a style tag that would require a CSP exception.
@@ -174,9 +192,6 @@ function jquery_unfiltered_html_for_term_descriptions() {
 	if ( ! current_user_can( 'unfiltered_html' ) )
 		add_filter( 'pre_term_description', 'wp_filter_post_kses' );
 }
-
-// Bypass multisite checks.
-add_filter( 'ms_site_check', '__return_true' );
 
 // Add body classes found in postmeta.
 add_filter( 'body_class', function( $classes ) {
@@ -234,6 +249,13 @@ add_filter( 'xmlrpc_wp_insert_post_data', function ( $post_data, $content_struct
 
 	return $post_data;
 }, 10, 2 );
+
+add_filter( 'two_factor_providers', function ( $providers ) {
+	// No outgoing email
+	unset( $providers['Two_Factor_Email'] );
+
+	return $providers;
+} );
 
 if ( JQUERY_STAGING && !defined( 'XMLRPC_REQUEST' ) ) {
 	ob_start( 'jquery_com_ob_local_urls' );
